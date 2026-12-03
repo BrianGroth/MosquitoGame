@@ -192,3 +192,35 @@ test("Gentle mode still slows the raised curve and gives longer bite timers", ()
     assert.equal(gentle.quota, normal.quota);
   }
 });
+
+test("45-second Picnic records are separate by mode and never write the campaign save", () => {
+  const values = new Map([["lories-picnic-v1", "untouched"]]);
+  const storage = {
+    getItem(key) { return values.get(key) ?? null; },
+    setItem(key, value) { values.set(key, value); },
+  };
+  const records = require("../progression.js").quickRecords(storage);
+  assert.equal(records.best(false), 0);
+  assert.equal(records.record(120, false), true);
+  assert.equal(records.record(110, false), false);
+  assert.equal(records.record(120, false), false);
+  assert.equal(records.record(90, true), true);
+  assert.equal(values.get("lories-picnic-v1"), "untouched");
+  const reloaded = require("../progression.js").quickRecords(storage);
+  assert.equal(reloaded.best(false), 120);
+  assert.equal(reloaded.best(true), 90);
+});
+
+test("quick-play records validate saved scores and work when storage is blocked", () => {
+  const storage = {
+    getItem() { return '{"standard":-7,"gentle":81}'; },
+    setItem() { throw new Error("blocked"); },
+  };
+  const records = require("../progression.js").quickRecords(storage);
+  assert.equal(records.best(false), 0);
+  assert.equal(records.best(true), 81);
+  assert.equal(records.record(NaN, false), false);
+  assert.equal(records.record(3.5, false), false);
+  assert.equal(records.record(45, false), true);
+  assert.equal(records.best(false), 45);
+});
