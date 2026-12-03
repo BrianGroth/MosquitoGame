@@ -16,6 +16,10 @@
   // ---------------------------------------------------------------- constants
   var TOTAL_LEVELS = Picnic.STAGES.length;
   var MAX_HEALTH = 5;
+  var QUICK_SECONDS = 45;
+  var QUICK_BITE_PENALTY = 15;
+  var quickRecords = Picnic.quickRecords(storage);
+  var quick = null;
   var HIT_RADIUS = 34; // CSS px -> 68px touch diameter, well over the 44pt minimum
 
   var SCENES = [
@@ -1052,7 +1056,7 @@
   function spawnSwarm() {
     // bounded by what is left of the quota, but deliberately NOT by how many are
     // already in the air — overshooting the concurrency cap is what makes it a swarm
-    var n = Math.min(cfg.swarmSize, cfg.quota - squashed);
+    var n = quick ? cfg.swarmSize : Math.min(cfg.swarmSize, cfg.quota - squashed);
     if (n < 2) return false;
 
     var fromLeft = swarmSide;
@@ -1260,13 +1264,16 @@
     }
   }
 
+  function bandActive() {
+    return !quick && state !== "tutorial" && profile.data.citronella.band;
+  }
   function wristProtected(x, y) {
-    return state !== "tutorial" && profile.data.citronella.band &&
+    return bandActive() &&
       x >= arm.wristX - arm.h * 0.72 && Math.abs(y - arm.y) < arm.h * 1.7;
   }
   function landingTarget(m) {
     // Without a band, bugs can reach the wrist and palm as well as the forearm.
-    var right = profile.data.citronella.band ? arm.wristX - arm.h * 0.9 : W * 0.86;
+    var right = bandActive() ? arm.wristX - arm.h * 0.9 : W * 0.86;
     m.tx = W * 0.07 + Math.random() * Math.max(1, right - W * 0.07);
     m.ty = arm.biteY + (Math.random() - 0.5) * arm.h * 0.85;
   }
@@ -1394,9 +1401,14 @@
 
   function takeBite(m) {
     if (wristProtected(m.x, m.y) || m.kind === "housefly") return;
-    if (state !== "tutorial" && profile.sting()) announce("Arm stung · citronella wristband lost. Clear two consecutive stages without a sting to earn it again.");
+    if (!quick && state !== "tutorial" && profile.sting()) announce("Arm stung · citronella wristband lost. Clear two consecutive stages without a sting to earn it again.");
     renderBand();
-    health--;
+    if (quick) {
+      var penalty = Math.min(score, QUICK_BITE_PENALTY);
+      score -= penalty;
+      elScore.textContent = score;
+      if (penalty) fx.push({ kind: "text", x: m.x, y: m.y - 16, t: 0, life: 0.75, s: "−" + penalty });
+    } else health--;
     audio.play("bite");
     haptic();
     bitesTaken++;
@@ -1422,7 +1434,7 @@
     elScore.textContent = score;
     fx.push({ kind: "text", x: x, y: y - 16, t: 0, life: 0.75, s: label });
     updateProgress();
-    if (squashed >= cfg.quota) pendingClear = true;
+    if (!quick && squashed >= cfg.quota) pendingClear = true;
   }
 
   function squash(m) {
@@ -1435,7 +1447,7 @@
     if (combo > bestCombo) bestCombo = combo;
     audio.play("swat", combo);
     haptic();
-    notifyAwards(profile.event("swat", combo));
+    if (!quick) notifyAwards(profile.event("swat", combo));
 
     var mult = Math.min(1 + (combo - 1) * 0.1, 3); // combo caps at x3
     var bonus = m.mode === "bite" ? 1.5 : 1; // swatting a biter pays more
@@ -1473,9 +1485,9 @@
       return;
     }
     audio.play("web");
-    notifyAwards(profile.event("web"));
+    if (!quick) notifyAwards(profile.event("web"));
     webKills++;
-    var gained = Math.round(6 * level);
+    var gained = quick ? 8 : Math.round(6 * level);
     burst(m.x, m.y, "#cfe4f2", 12);
     creditKill(gained, m.x, m.y, "+" + gained + "  web");
   }
@@ -1885,7 +1897,7 @@
     armPath(ctx, th, wristX);
     ctx.clip();
 
-    if (state !== "tutorial" && profile.data.citronella.band) {
+    if (bandActive()) {
       ctx.fillStyle = "#22e86a";
       ctx.strokeStyle = "#087d36";
       ctx.lineWidth = 2;
@@ -2244,15 +2256,27 @@
     if (state !== "playing" && state !== "tutorial") return;
     if (stageEl.clientWidth !== W || stageEl.clientHeight !== H) resize();
     if (!lastT) lastT = t;
-    var dt = Math.max(0, Math.min((t - lastT) / 1000, 0.05)); // clamp after tab switches
+    var elapsed = Math.max(0, (t - lastT) / 1000);
+    var dt = Math.min(elapsed, 0.05); // clamp physics, not the quick-play clock
     lastT = t;
 
     if (state === "tutorial") updateTutorial(dt);
     if (state === "playing") {
+      if (quick) {
+        quick.left = Math.max(0, quick.left - elapsed);
+        updateQuickClock();
+        if (quick.left <= 0) {
+          finishQuick();
+          return;
+        }
+        // Ramp one variable at a time: more concurrent arrivals, then faster spawning.
+        cfg.concurrent = quick.left > 30 ? 3 : quick.left > 15 ? 4 : 5;
+        cfg.spawnGap = quick.left > 15 ? 0.74 : 0.48;
+      }
       updateEncounters(dt);
       // steady trickle
       spawnTimer -= dt;
-      var slots = Math.min(cfg.concurrent, cfg.quota - squashed);
+      var slots = quick ? cfg.concurrent : Math.min(cfg.concurrent, cfg.quota - squashed);
       if (spawnTimer <= 0 && aliveMosquitoes() < slots) {
         spawnMosquito();
         spawnTimer = cfg.spawnGap;
@@ -2676,6 +2700,7 @@
     );
   }
   function showTitle() {
+    quick = null;
     state = "title";
     audio.ambience(false);
     mosquitoes = [];
@@ -2692,7 +2717,9 @@
         icon("play") +
         '</button><button class="btn secondary" id="btnChapters">' +
         icon("book") +
-        'Chapters</button><nav class="home-nav" aria-label="Game"><button id="btnGuide">' +
+        'Chapters</button><button class="btn secondary" id="btnQuick">45-Second Picnic' +
+        icon("play") +
+        '</button><nav class="home-nav" aria-label="Game"><button id="btnGuide">' +
         icon("book") +
         'Field guide</button><button id="btnSettings">' +
         icon("gear") +
@@ -2705,12 +2732,14 @@
       else showBrief(active);
     });
     on("btnChapters", showChapters);
+    on("btnQuick", showQuickBrief);
     on("btnGuide", showGuide);
     on("btnSettings", function () {
       showSettings(showTitle);
     });
   }
   function showChapters() {
+    quick = null;
     state = "map";
     var html =
       screenHeader("Your adventure") +
@@ -2804,6 +2833,7 @@
     });
   }
   function beginStage(n) {
+    quick = null;
     if (profile.data.citronella.cleanStage !== n - 1) profile.breakCleanRun();
     level = n;
     sceneIdx = Picnic.STAGES[n - 1].scene;
@@ -2824,6 +2854,11 @@
   function startLevel() {
     hideOverlay();
     cfg = levelConfig(level);
+    if (quick) {
+      cfg.swarmEvery = 9;
+      cfg.swarmSize = 3;
+      cfg.spiders = 2;
+    }
     squashed = 0;
     combo = 0;
     bestCombo = 0;
@@ -2857,7 +2892,60 @@
     coach.hidden = true;
     audio.unlock();
     audio.ambience(true);
-    announce(currentStage.name + " · " + currentStage.skill);
+    announce(quick ? "45-Second Picnic started" : currentStage.name + " · " + currentStage.skill);
+  }
+  function showQuickBrief() {
+    state = "quickbrief";
+    var gentle = settings.assist;
+    showOverlay(
+      '<p class="eyebrow">Quick play · Amsterdam Canal</p><h1>45-Second Picnic</h1>' +
+      '<p class="intro">Swat for streaks, or circle spiders to let their webs work while you tap. ' +
+      'Bites break your streak and cost up to ' + QUICK_BITE_PENALTY + ' points, but the picnic keeps going.</p>' +
+      '<p class="tip">' + (gentle ? "Gentle" : "Standard") + ' best: ' +
+      quickRecords.best(gentle).toLocaleString() + ' · Your adventure progress stays put.</p>' +
+      '<button class="btn" id="btnQuickStart">Start picnic' + icon("play") +
+      '</button><button class="btn secondary" id="btnQuickHome">Home</button>'
+    );
+    on("btnQuickStart", beginQuick);
+    on("btnQuickHome", showTitle);
+  }
+  function beginQuick() {
+    quick = { left: QUICK_SECONDS, shown: null, assist: settings.assist };
+    level = 1;
+    sceneIdx = 0;
+    score = 0;
+    health = MAX_HEALTH;
+    totalSquashed = 0;
+    bitesTaken = 0;
+    friendliesHurt = 0;
+    webKills = 0;
+    websSpun = 0;
+    completion = null;
+    startLevel();
+  }
+  function finishQuick() {
+    if (state !== "playing" || !quick) return;
+    state = "quickresult";
+    gesture.active = false;
+    gesture.pts = [];
+    activePointer = null;
+    audio.ambience(false);
+    var newBest = quickRecords.record(score, quick.assist);
+    audio.play(newBest ? "win" : "click");
+    showOverlay(
+      '<div class="result-mark">' + icon("leaf") +
+      '</div><h1>Picnic complete!</h1><p class="intro">' +
+      (quick.assist ? "Gentle" : "Standard") + ' · ' +
+      (newBest ? "New personal best!" : "Personal best: " + quickRecords.best(quick.assist).toLocaleString()) +
+      '</p><div class="stats"><div class="stat"><b>' + score.toLocaleString() +
+      '</b><i>Score</i></div><div class="stat"><b>' + bestCombo +
+      '</b><i>Best streak</i></div><div class="stat"><b>' + webKills +
+      '</b><i>Web catches</i></div></div>' +
+      '<button class="btn" id="btnQuickRetry">One more picnic' + icon("retry") +
+      '</button><button class="btn secondary" id="btnQuickHome">Home</button>'
+    );
+    on("btnQuickRetry", beginQuick);
+    on("btnQuickHome", showTitle);
   }
   function levelClear() {
     if (state !== "playing") return;
@@ -3007,7 +3095,10 @@
         icon("play") +
         '</button><button class="btn secondary" id="btnPauseSettings">' +
         icon("gear") +
-        'Settings</button><div class="split-actions"><button class="btn ghost" id="btnRestart">Restart stage</button><button class="btn ghost" id="btnMap">Chapter map</button></div>',
+        'Settings</button><div class="split-actions"><button class="btn ghost" id="btnRestart">' +
+      (quick ? "Restart picnic" : "Restart stage") +
+      '</button><button class="btn ghost" id="btnMap">' +
+      (quick ? "Home" : "Chapter map") + '</button></div>',
     );
     on("btnResume", function () {
       audio.unlock();
@@ -3023,9 +3114,10 @@
       });
     });
     on("btnRestart", function () {
-      beginStage(level);
+      if (quick) beginQuick();
+      else beginStage(level);
     });
-    on("btnMap", showChapters);
+    on("btnMap", quick ? showTitle : showChapters);
   }
   function showSettings(returnTo) {
     returnTo = returnTo || showTitle;
@@ -3170,6 +3262,7 @@
     });
   }
   function startTutorial(next) {
+    quick = null;
     tutorialReturn = next || 1;
     level = 1;
     sceneIdx = 0;
@@ -3287,7 +3380,19 @@
         (i < health ? "full" : "") +
         '" aria-hidden="true"></span>';
   }
+  function updateQuickClock() {
+    var seconds = Math.ceil(quick.left);
+    if (seconds === quick.shown) return;
+    quick.shown = seconds;
+    elProg.style.width = (seconds / QUICK_SECONDS) * 100 + "%";
+    document.getElementById("quotaText").textContent = seconds + "s left";
+  }
   function updateProgress() {
+    if (quick) {
+      updateQuickClock();
+      updateCombo();
+      return;
+    }
     elProg.style.width = Math.min(100, (squashed / cfg.quota) * 100) + "%";
     document.getElementById("quotaText").textContent =
       squashed + " / " + cfg.quota + " cleared";
@@ -3300,17 +3405,23 @@
         : "Ready to swat";
   }
   function renderBand() {
-    document.getElementById("bandStatus").textContent = profile.data.citronella.band
+    document.getElementById("bandStatus").textContent = quick
+      ? ""
+      : profile.data.citronella.band
       ? "Citronella wristband · wrist & hand protected"
       : "Wristband: clear 2 consecutive stages without a sting";
   }
   function renderHud() {
     renderBand();
+    document.getElementById("campaignLabel").hidden = !!quick;
+    document.getElementById("quickLabel").hidden = !quick;
+    document.getElementById("healthCell").hidden = !!quick;
     elLvl.textContent = Math.ceil(level / 2);
     document.getElementById("stageNum").textContent = ((level - 1) % 2) + 1;
     elScore.textContent = score;
     elScene.textContent =
-      Picnic.STAGES[level - 1].name + (settings.assist ? " · Gentle" : "");
+      (quick ? SCENES[sceneIdx].name : Picnic.STAGES[level - 1].name) +
+      ((quick ? quick.assist : settings.assist) ? " · Gentle" : "");
     renderHealth();
     updateProgress();
   }

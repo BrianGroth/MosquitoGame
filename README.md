@@ -53,6 +53,17 @@ starts with five health and its own score; Continue resumes at a **stage boundar
 An interactive practice teaches the three main interactions. Replay it from
 Settings or Field guide. Tutorial actions do not earn campaign records.
 
+## 45-Second Picnic
+
+This optional quick-play mode starts from the home screen and stays on the
+Amsterdam canal. Swat for streaks or loop around spiders to set webs. Bites
+break your streak and cost up to 15 points, but the run lasts the full
+45 seconds of active play. Pausing or backgrounding stops the clock.
+
+Quick-play best scores are stored separately on the device, one each for
+Standard and Gentle. The mode does not advance chapters, award campaign medals
+or achievements, or earn, use, or reset a citronella wristband.
+
 ## Medals, achievements and cosmetics
 
 Each stage has three independent medals: clear the quota, take no bites, and a
@@ -112,5 +123,5 @@ include iPhone Safari, audio interruptions, multitouch/cancelled gestures,
 background/resume, safe areas, rotation and offline reload. Desktop Chromium
 checks do not establish native iPhone behavior.
 
-This release expands the campaign to twelve stages. Score-attack, seeded daily
-challenges, online leaderboards and purchases are future work.
+This release includes a twelve-stage campaign and separate score attack. Seeded
+daily challenges and online leaderboards are not implemented.

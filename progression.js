@@ -506,7 +506,37 @@
     }
     return { unlock: unlock, play: play, ambience: ambience, suspend: suspend };
   }
+  // Quick-play scores live outside the campaign save, even when storage fails.
+  function quickRecords(storage) {
+    var best = { standard: 0, gentle: 0 };
+    function valid(score) {
+      return Number.isSafeInteger(score) && score >= 0;
+    }
+    try {
+      var saved = storage && JSON.parse(storage.getItem("lories-quick-picnic-v1"));
+      if (saved && valid(saved.standard)) best.standard = saved.standard;
+      if (saved && valid(saved.gentle)) best.gentle = saved.gentle;
+    } catch (e) {}
+    function key(gentle) {
+      return gentle ? "gentle" : "standard";
+    }
+    return {
+      best: function (gentle) {
+        return best[key(gentle)];
+      },
+      record: function (score, gentle) {
+        var mode = key(gentle);
+        if (!valid(score) || score <= best[mode]) return false;
+        best[mode] = score;
+        try {
+          if (storage) storage.setItem("lories-quick-picnic-v1", JSON.stringify(best));
+        } catch (e) {}
+        return true;
+      },
+    };
+  }
   var api = {
+    quickRecords: quickRecords,
     STAGES: STAGES,
     stageConfig: stageConfig,
     ACHIEVEMENTS: ACHIEVEMENTS,

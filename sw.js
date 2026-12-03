@@ -1,6 +1,6 @@
 /* All paths are scope-relative, including GitHub Pages /MosquitoGame/. */
 "use strict";
-const CACHE = "lories-picnic-v5";
+const CACHE = "lories-picnic-v6";
 const ASSETS = [
   "./",
   "./index.html",
