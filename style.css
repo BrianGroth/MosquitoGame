@@ -59,6 +59,9 @@ body {
   line-height: 1.15;
   min-width: 0;
 }
+#healthCell[hidden] {
+  display: none;
+}
 .hlabel {
   font-size: 9px;
   letter-spacing: 0.12em;
@@ -1142,8 +1145,8 @@ body.menu #overlay {
   }
   .home-art {
     grid-column: 2;
-    grid-row: 1/5;
-    height: 155px;
+    grid-row: 1/4;
+    height: 135px;
     max-width: 260px;
   }
   .home-line {
@@ -1156,6 +1159,10 @@ body.menu #overlay {
     min-height: 44px;
     font-size: 19px;
     padding: 9px;
+  }
+  .home #btnQuick {
+    grid-column: 2;
+    grid-row: 4;
   }
   .home .secondary {
     grid-column: 2;
